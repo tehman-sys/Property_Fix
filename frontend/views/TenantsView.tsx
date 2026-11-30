@@ -2,6 +2,9 @@ import { Users } from "lucide-react";
 import { EmptyState, Header, Table } from "../components/Parts";
 import { btnDanger, btnGhost, btnPrimary } from "../lib/ui";
 import type { Lease, Tenant } from "../lib/types";
+import { useState } from "react";
+import { SearchBar } from "../components/SearchBar";
+import { matches } from "../lib/search";
 
 type Props = {
   tenants: Tenant[];
@@ -13,6 +16,12 @@ type Props = {
 };
 
 export function TenantsView({ tenants, activeLeases, unitLabel, onAdd, onEdit, onDelete }: Props) {
+    const [q, setQ] = useState("");
+  const currentUnit = (t: Tenant) => {
+    const l = activeLeases.find((x) => x.tenantId === t.id);
+    return l ? unitLabel(l.unitId) : "";
+  };
+  const shown = tenants.filter((t) => matches(q, t.name, t.phone, t.email, currentUnit(t)));
   return (
     <>
       <Header
@@ -20,6 +29,9 @@ export function TenantsView({ tenants, activeLeases, unitLabel, onAdd, onEdit, o
         subtitle="The people renting your units."
         action={<button className={btnPrimary} onClick={onAdd}>Add tenant</button>}
       />
+            {tenants.length > 0 && (
+        <SearchBar value={q} onChange={setQ} placeholder="Search by name, phone, email or unit..." />
+      )}
       {tenants.length === 0 ? (
         <EmptyState
           icon={Users}
@@ -29,7 +41,7 @@ export function TenantsView({ tenants, activeLeases, unitLabel, onAdd, onEdit, o
         />
       ) : (
         <Table head={["Name", "Phone", "Email", "Current unit", "Actions"]}>
-          {tenants.map((t) => {
+          {shown.map((t) => {
             const l = activeLeases.find((x) => x.tenantId === t.id);
             return (
               <tr key={t.id}>
@@ -54,6 +66,9 @@ export function TenantsView({ tenants, activeLeases, unitLabel, onAdd, onEdit, o
             );
           })}
         </Table>
+      )}
+            {tenants.length > 0 && shown.length === 0 && (
+        <p className="mt-4 text-sm text-slate-500">{`No tenants match "${q}".`}</p>
       )}
     </>
   );

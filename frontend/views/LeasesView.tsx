@@ -1,7 +1,10 @@
 import { FileText } from "lucide-react";
 import { Badge, EmptyState, Header, Table } from "../components/Parts";
-import { btnDanger, btnGhost, btnPrimary, money } from "../lib/ui";
+import { btnDanger, btnGhost, btnPrimary, inputCls, money } from "../lib/ui";
 import type { Lease } from "../lib/types";
+import { useState } from "react";
+import { SearchBar } from "../components/SearchBar";
+import { matches } from "../lib/search";
 
 type Props = {
   leases: Lease[];
@@ -14,6 +17,13 @@ type Props = {
 };
 
 export function LeasesView({ leases, tenantName, unitLabel, onCreate, onSign, onEdit, onDelete }: Props) {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("All");
+  const shown = leases.filter(
+    (l) =>
+      (status === "All" || l.status === status) &&
+      matches(q, tenantName(l.tenantId), unitLabel(l.unitId), l.status, l.start, l.end)
+  );
   return (
     <>
       <Header
@@ -21,6 +31,15 @@ export function LeasesView({ leases, tenantName, unitLabel, onCreate, onSign, on
         subtitle="A lease links one tenant to one unit."
         action={<button className={btnPrimary} onClick={onCreate}>Create lease</button>}
       />
+      {leases.length > 0 && (
+        <SearchBar value={q} onChange={setQ} placeholder="Search by tenant, unit, status or date...">
+          <select className={`${inputCls} w-auto`} value={status} onChange={(e) => setStatus(e.target.value)}>
+            {["All", "Draft", "Active", "Expired"].map((s) => (
+              <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>
+            ))}
+          </select>
+        </SearchBar>
+      )}
       {leases.length === 0 ? (
         <EmptyState
           icon={FileText}
@@ -30,7 +49,7 @@ export function LeasesView({ leases, tenantName, unitLabel, onCreate, onSign, on
         />
       ) : (
         <Table head={["Tenant", "Unit", "Rent / month", "Period", "Status", ""]}>
-          {leases.map((l) => (
+          {shown.map((l) => (
             <tr key={l.id}>
               <td className="px-4 py-3 font-medium">{tenantName(l.tenantId)}</td>
               <td className="px-4 py-3">{unitLabel(l.unitId)}</td>
@@ -51,6 +70,10 @@ export function LeasesView({ leases, tenantName, unitLabel, onCreate, onSign, on
             </tr>
           ))}
         </Table>
+      )}
+
+      {leases.length > 0 && shown.length === 0 && (
+        <p className="mt-4 text-sm text-slate-500">{`No leases match "${q}".`}</p>
       )}
     </>
   );

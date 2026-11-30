@@ -2,6 +2,9 @@ import { AlertCircle, CheckCircle2, Download, Wallet } from "lucide-react";
 import { Badge, EmptyState, Header, Stat, Table } from "../components/Parts";
 import { btnGhost, inputCls, money } from "../lib/ui";
 import type { Lease } from "../lib/types";
+import { useState } from "react";
+import { SearchBar } from "../components/SearchBar";
+import { matches } from "../lib/search";
 
 type Props = {
   leases: Lease[];
@@ -22,12 +25,17 @@ export function RentView({
     balance(l) <= 0 ? "Paid" : (paid[l.id] ?? 0) > 0 ? "Partial" : "Unpaid";
   const expected = leases.reduce((s, l) => s + l.rent, 0);
   const collected = leases.reduce((s, l) => s + (paid[l.id] ?? 0), 0);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("All");
+  const shown = leases.filter(
+    (l) => (filter === "All" || state(l) === filter) && matches(q, tenantName(l.tenantId), unitLabel(l.unitId))
+  );
 
   const exportCsv = () => {
     const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
     const rows = [
       ["Tenant", "Unit", "Rent", "Paid", "Balance", "Status"],
-      ...leases.map((l) => [
+      ...shown.map((l) => [
         tenantName(l.tenantId), unitLabel(l.unitId), l.rent, paid[l.id] ?? 0, balance(l), state(l),
       ]),
     ];
@@ -64,6 +72,15 @@ export function RentView({
         <Stat label="Collected" value={money(collected)} icon={CheckCircle2} tint="emerald" />
         <Stat label="Outstanding" value={money(expected - collected)} icon={AlertCircle} tint="amber" />
       </div>
+            {leases.length > 0 && (
+        <SearchBar value={q} onChange={setQ} placeholder="Search by tenant or unit...">
+          <select className={`${inputCls} w-auto`} value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {["All", "Paid", "Partial", "Unpaid"].map((s) => (
+              <option key={s} value={s}>{s === "All" ? "All statuses" : s}</option>
+            ))}
+          </select>
+        </SearchBar>
+      )}
       {leases.length === 0 ? (
         <EmptyState
           icon={Wallet}
@@ -72,7 +89,7 @@ export function RentView({
         />
       ) : (
         <Table head={["Tenant", "Unit", "Rent", "Paid", "Balance", "Status", ""]}>
-          {leases.map((l) => (
+          {shown.map((l) => (
             <tr key={l.id}>
               <td className="px-4 py-3 font-medium">{tenantName(l.tenantId)}</td>
               <td className="px-4 py-3">{unitLabel(l.unitId)}</td>
@@ -88,6 +105,10 @@ export function RentView({
             </tr>
           ))}
         </Table>
+           )}
+
+      {leases.length > 0 && shown.length === 0 && (
+        <p className="mt-4 text-sm text-slate-500">{`Nothing matches "${q}" for this filter.`}</p>
       )}
     </>
   );
