@@ -5,7 +5,7 @@ import { useSettings } from "../lib/useSettings";
 import { useEffect, useState } from "react";
 import { Modal, PageSkeleton } from "../components/Parts";
 import { btnGhost, nav, setCurrency } from "../lib/ui";
-import type { User, Lease, ModalState, Property, Payment, Repair, RepairStatus, Unit, Tenant, View } from "../lib/types";
+import type { User, Lease, ModalState, Property, Payment, Repair, RepairStatus, Unit, Tenant, View, ChatMsg } from "../lib/types";
 import { LeasesView } from "../views/LeasesView";
 import { OverviewView } from "../views/OverviewView";
 import { PropertiesView } from "../views/PropertiesView";
@@ -14,10 +14,12 @@ import { RepairsView } from "../views/RepairsView";
 import { TenantsView } from "../views/TenantsView";
 import { AuthScreen } from "../components/AuthScreen";
 import { authFetch, clearToken, getToken } from "../lib/api";
-import { Building2, LogOut } from "lucide-react";
+import { Building2, LogOut, Sparkles } from "lucide-react";
 import { useFeedback } from "../components/Feedback";
 import { RepairModal } from "../components/RepairModal";
 import { RemindersView } from "../views/RemindersView";
+import { AssistantView } from "../views/AssistantView";
+import { AssistantPanel } from "../components/AssistantPanel";
 
 const nextStatus: Record<RepairStatus, RepairStatus> = {
   Open: "In progress",
@@ -35,6 +37,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const displayName = settings.ownerName?.trim() || user.name;
   setCurrency(settings.currency);
   const [loading, setLoading] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chat, setChat] = useState<ChatMsg[]>([]);
   const [view, setView] = useState<View>("overview");
   const [modal, setModal] = useState<ModalState>(null);
   const [props, setProps] = useState<Property[]>([]);
@@ -197,7 +201,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   }
 
   return (
-       <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
+    <div className="min-h-screen bg-slate-50 text-slate-900 md:flex">
       {/* Sidebar (desktop) */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:flex">
         <div className="mb-8 flex items-center gap-2 px-2">
@@ -215,9 +219,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               <button
                 key={n.id}
                 onClick={() => setView(n.id)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium ${
-                  active ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"
-                }`}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium ${active ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100"
+                  }`}
               >
                 <Icon size={18} />
                 {n.label}
@@ -225,6 +228,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
             );
           })}
         </nav>
+       
         <div className="mt-auto rounded-xl border border-slate-200 p-3">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-medium text-white">
@@ -258,13 +262,13 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
             <button
               key={n.id}
               onClick={() => setView(n.id)}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-sm ${
-                view === n.id ? "bg-indigo-600 text-white" : "text-slate-600"
-              }`}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-sm ${view === n.id ? "bg-indigo-600 text-white" : "text-slate-600"
+                }`}
             >
               {n.label}
             </button>
           ))}
+        
           <button className="shrink-0 rounded-lg px-3 py-1.5 text-sm text-slate-600" onClick={onLogout}>
             Log out
           </button>
@@ -345,10 +349,11 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
               onDelete={deleteRepair}
             />
           )}
-            {!loading && view === "reminders" && <RemindersView />}
-            {!loading && view === "settings" && (
+          {!loading && view === "reminders" && <RemindersView />}
+          {!loading && view === "settings" && (
             <SettingsView settings={settings} onSave={saveSettings} onExport={exportData} />
           )}
+          {!loading && view === "assistant" && <AssistantView messages={chat} setMessages={setChat} />}
         </main>
       </div>
 
@@ -547,7 +552,7 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           }}
         />
       )}
-            {modal?.kind === "repair" && (
+      {modal?.kind === "repair" && (
         <RepairModal
           unitOptions={unitOptions}
           onClose={closeModal}
@@ -591,7 +596,8 @@ function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
           }}
         />
       )}
-       {feedbackUi}
+       {/* <AssistantPanel open={chatOpen} onClose={() => setChatOpen(false)} /> */}
+      {feedbackUi}
     </div>
   );
 }
@@ -610,7 +616,7 @@ export default function Home() {
       .then((d) => {
         if (d?.user) setUser(d.user);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setReady(true));
   }, []);
 

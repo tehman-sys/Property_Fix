@@ -4,6 +4,10 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true },
+  emailVerified: { type: Boolean },   // no default on purpose: old accounts count as verified
+  verifyTokenHash: { type: String },
+  verifyExpires: { type: Date },
+  verifySentAt: { type: Date },
 });
 
 userSchema.set("toJSON", {
@@ -12,6 +16,9 @@ userSchema.set("toJSON", {
     delete ret._id;
     delete ret.__v;
     delete ret.passwordHash;
+    delete ret.verifyTokenHash;
+    delete ret.verifyExpires;
+    delete ret.verifySentAt;
   },
 });
 

@@ -13,7 +13,7 @@ function getTransporter() {
   return transporter;
 }
 
-// In test mode every message goes to EMAIL_TEST_TO, never to the tenant.
+// Tenant reminders: in test mode every message goes to EMAIL_TEST_TO, never to the tenant.
 async function sendEmail({ to, subject, text, replyTo, label }) {
   let realTo = to;
   let realSubject = subject;
@@ -33,4 +33,15 @@ async function sendEmail({ to, subject, text, replyTo, label }) {
   return { sentTo: realTo, mode: isLive() ? "live" : "test" };
 }
 
-module.exports = { sendEmail, isLive };
+// System emails (verification etc.) always go to the real recipient, even in test mode.
+async function sendSystemEmail({ to, subject, text, html }) {
+  await getTransporter().sendMail({
+    from: `"${process.env.EMAIL_FROM_NAME || "PropertyFix"}" <${process.env.EMAIL_USER}>`,
+    to,
+    subject,
+    text,
+    ...(html ? { html } : {}),
+  });
+}
+
+module.exports = { sendEmail, sendSystemEmail, isLive };

@@ -16,6 +16,8 @@ const aiRouter = require("./aiRoutes");
 const remindersRouter = require("./reminderRoutes");
 const cronRouter = require("./cronRoutes");
 const { triageRepair } = require("./triage");
+const crypto = require("crypto");
+const { sendSystemEmail } = require("./mailer");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -57,8 +59,56 @@ app.use(async (req, res, next) => {
 const signToken = (user) =>
   jwt.sign({ uid: String(user._id) }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
+/* ---------- Email verification helpers ---------- */
+const VERIFY_HOURS = 24;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const hashToken = (t) => crypto.createHash("sha256").update(t).digest("hex");
+
+// approximate per-IP limit (in memory, so not exact on serverless)
+const ipHits = new Map();
+function tooManyFromIp(req, max = 6, windowMs = 60 * 60 * 1000) {
+  const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
+  const now = Date.now();
+  const recent = (ipHits.get(ip) || []).filter((t) => now - t < windowMs);
+  if (recent.length >= max) return true;
+  recent.push(now);
+  ipHits.set(ip, recent);
+  return false;
+}
+
+async function sendVerificationEmail(user) {
+  const raw = crypto.randomBytes(32).toString("hex");
+  user.verifyTokenHash = hashToken(raw);           // only the hash is stored
+  user.verifyExpires = new Date(Date.now() + VERIFY_HOURS * 3600 * 1000);
+  user.verifySentAt = new Date();
+  await user.save();
+
+  const base = (process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/$/, "");
+  const link = `${base}/verify?token=${raw}`;
+  try {
+    await sendSystemEmail({
+      to: user.email,
+      subject: "Verify your PropertyFix email",
+      text:
+        `Hi ${user.name},\n\nConfirm your email to activate your PropertyFix account:\n${link}\n\n` +
+        `This link works for ${VERIFY_HOURS} hours. If you didn't sign up, you can ignore this email.`,
+      html:
+        `<p>Hi ${user.name.replace(/</g, "&lt;")},</p>` +
+        `<p>Confirm your email to activate your PropertyFix account:</p>` +
+        `<p><a href="${link}">Verify my email</a></p>` +
+        `<p>This link works for ${VERIFY_HOURS} hours. If you didn't sign up, you can ignore this email.</p>`,
+    });
+  } catch (err) {
+    user.verifySentAt = undefined; // the send failed, so allow an immediate retry
+    await user.save();
+    throw err;
+  }
+}
+
+/* ---------- Auth (public routes) ---------- */
 app.post("/api/auth/signup", async (req, res) => {
   try {
+    if (tooManyFromIp(req)) return res.status(429).json({ error: "Too many attempts. Try again later." });
     const name = String(req.body.name ?? "").trim();
     const email = String(req.body.email ?? "").trim().toLowerCase();
     const password = String(req.body.password ?? "");
@@ -68,8 +118,17 @@ app.post("/api/auth/signup", async (req, res) => {
     if (await User.findOne({ email })) return res.status(409).json({ error: "An account with this email already exists" });
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await User.create({ name, email, passwordHash });
-    res.status(201).json({ token: signToken(user), user });
+    const user = await User.create({ name, email, passwordHash, emailVerified: false });
+
+    let emailSent = true;
+    try {
+      await sendVerificationEmail(user);
+    } catch (err) {
+      emailSent = false;
+      console.error("Verification email failed:", err.message);
+    }
+    // no login token yet: the account must be verified first
+    res.status(201).json({ needsVerification: true, email: user.email, emailSent });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -82,9 +141,58 @@ app.post("/api/auth/login", async (req, res) => {
     const user = await User.findOne({ email });
     const ok = user && (await bcrypt.compare(password, user.passwordHash));
     if (!ok) return res.status(401).json({ error: "Wrong email or password" });
+    // only someone with the right password learns the account is unverified
+    if (user.emailVerified === false) {
+      return res.status(403).json({
+        error: "Please verify your email first. Check your inbox.",
+        needsVerification: true,
+        email: user.email,
+      });
+    }
     res.json({ token: signToken(user), user });
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/api/auth/verify", async (req, res) => {
+  try {
+    const token = String(req.body.token ?? "");
+    if (token.length < 20) return res.status(400).json({ error: "This link is invalid." });
+    const user = await User.findOne({ verifyTokenHash: hashToken(token), verifyExpires: { $gt: new Date() } });
+    if (!user) {
+      return res.status(400).json({ error: "This link is invalid, expired, or already used. Try logging in, or request a new link." });
+    }
+    user.emailVerified = true;
+    user.verifyTokenHash = undefined; // one-time: the token is destroyed on use
+    user.verifyExpires = undefined;
+    user.verifySentAt = undefined;
+    await user.save();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: "Could not verify" });
+  }
+});
+
+app.post("/api/auth/resend", async (req, res) => {
+  const generic = { ok: true, message: "If that address has an unverified account, a new link is on its way." };
+  try {
+    if (tooManyFromIp(req)) return res.status(429).json({ error: "Too many attempts. Try again later." });
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    const user = await User.findOne({ email });
+    if (user && user.emailVerified === false) {
+      const recently = user.verifySentAt && Date.now() - user.verifySentAt.getTime() < RESEND_COOLDOWN_MS;
+      if (!recently) {
+        try {
+          await sendVerificationEmail(user);
+        } catch (err) {
+          console.error("Resend failed:", err.message);
+        }
+      }
+    }
+    res.json(generic); // the same answer whether or not the account exists
+  } catch (err) {
+    res.status(400).json({ error: "Could not resend" });
   }
 });
 

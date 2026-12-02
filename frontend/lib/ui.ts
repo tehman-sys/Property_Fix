@@ -1,4 +1,4 @@
-import { Building2, FileText, LayoutDashboard, Users, Wallet, Wrench, Bell } from "lucide-react";
+import { Building2, FileText, LayoutDashboard, Users, Wallet, Wrench, Sparkles, Bell } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { View } from "./types";
 // at the top of ui.ts, with your other lucide imports (add Settings to that list)
@@ -18,6 +18,7 @@ export const nav: { id: View; label: string; icon: LucideIcon }[] = [
   { id: "rent", label: "Rent", icon: Wallet },
   { id: "repairs", label: "Repairs", icon: Wrench },
   { id: "reminders", label: "Reminders", icon: Bell },
+  { id: "assistant", label: "AI Assistant", icon: Sparkles },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
